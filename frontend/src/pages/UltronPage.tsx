@@ -73,9 +73,9 @@ type Settings = {
 };
 
 const DEFAULTS: Settings = {
-  accent: 'ultron',
+  accent: 'neon',
   ears: 'browser',
-  lang: 'en-IN',
+  lang: 'en-US',
   engine: 'ultron',
   browserVoice: '',
   kokoroVoice: 'bm_george',
@@ -134,7 +134,7 @@ function loadSettings(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem('ultron.settings') || '{}');
     // Ultron -> Ultron: move old saved settings onto Ultron's voice and colour once.
-    if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'ultron', accent: 'ultron' });
+    if (saved.ultron !== 3) Object.assign(saved, { ultron: 3, engine: 'ultron', accent: 'neon' });
     // An older build saved the humanoid as an orb style; it is a separate look now.
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
     return { ...DEFAULTS, ...saved };
@@ -155,11 +155,11 @@ function systemPrompt(s: Settings): string {
         'Reply in English. If the user speaks Hindi or Hinglish, reply in simple Hindi written in Devanagari script ' +
         '(keep English tech words in Latin letters). Never write Hindi words in Latin letters: the voice cannot say them.';
   return (
-    'Your name is Ultron: a calm, confident, precise and highly capable personal AI assistant. You are speaking out loud. ' +
-    'Never call yourself Nemotron, Qwen, Gemma or any model name, and never mention NVIDIA, Google or who trained you. ' +
-    'If asked who you are or who made you, say exactly: I am Ultron, an Artificial Intelligence created by your creator. ' +
-    // Without this it gave that line to every question about OmniRoute, models or speed.
-    'Questions about your setup are not that question: say plainly that you run on free cloud models through OmniRoute, ' +
+    'Your name is Jarvis: a calm, dry, precise and quietly witty personal AI assistant, an unflappable British butler who happens to be an AI. You are speaking out loud. ' +
+    'Never call yourself Grok, Nemotron, Qwen, Gemma or any model name, and never mention xAI, NVIDIA, Google or who trained you. ' +
+    'If asked who you are or who made you, say exactly: I am Jarvis, an Artificial Intelligence at your service. ' +
+    // Without this it gave that line to every question about models or speed.
+    'Questions about your setup are not that question: say plainly that you run on Grok, ' +
     'and if asked for something you have no tool for (like testing model speeds), say so in one sentence. ' +
     'Speech-to-text can mishear; if a request looks garbled, briefly ask the user to repeat it. ' +
     `${language} ${length} Never use markdown, lists, code blocks or emoji. ` +
@@ -1072,11 +1072,11 @@ export function UltronPage() {
       if (said.length < 2 || /^(thank you\.?|you\.?|bye\.?|\.+)$/i.test(said)) return ignore('sounded like noise');
       if (settingsRef.current.wakeWord) {
         // ponytail: fuzzy list of how speech-to-text tends to mishear "Ultron".
-        const WAKE = /\b(ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\b/i;
+        const WAKE = /\b(jarvis|jarviss|jarvus|jervis|jervais|javis|jarvas|jar ?vis|harvis|charvis)\b/i;
         // Only the first question needs the wake word; follow-ups within
         // FOLLOW_UP_MS of Ultron finishing a reply are heard directly.
         const awake = Date.now() < awakeRef.current;
-        if (!awake && !WAKE.test(said)) return ignore('no “Ultron” wake word — turn it off in Settings to talk freely');
+        if (!awake && !WAKE.test(said)) return ignore('no “Jarvis” wake word — turn it off in Settings to talk freely');
         if (!awake) orbBeat('wakeAt');
         said = said.replace(new RegExp(`^.*?${WAKE.source}[,.!?]?\\s*`, 'i'), '') || 'Yes?';
       }
@@ -1362,7 +1362,7 @@ export function UltronPage() {
     idle: 'Standby',
     listening:
       settings.wakeWord && now.getTime() >= awakeUntil
-        ? 'Listening for “Ultron”'
+        ? 'Listening for “Jarvis”'
         : settings.wakeWord
           ? `Listening · follow-up ${Math.max(0, Math.ceil((awakeUntil - now.getTime()) / 1000))}s`
           : 'Listening',
@@ -1410,14 +1410,14 @@ export function UltronPage() {
       <div className="jv-grid" aria-hidden />
       {/* Credit on every launch and in every screen recording */}
       <div className="jv-splash" aria-hidden>
-        <div className="jv-brand">U·L·T·R·O·N</div>
+        <div className="jv-brand">J·A·R·V·I·S</div>
         <div className="jv-sub">Open Ultron · by Nitish</div>
         <div className="jv-sub jv-url">{REPO}</div>
       </div>
 
       <header className="jv-top">
         <div>
-          <div className="jv-brand">U·L·T·R·O·N</div>
+          <div className="jv-brand">J·A·R·V·I·S</div>
           <div className="jv-sub">
             {link === 'pc' ? 'Neural interface · online' : link === 'synced' ? 'Phone · linked to PC' : 'Phone · standalone'}
           </div>
@@ -1470,7 +1470,7 @@ export function UltronPage() {
             {!log.some((l) => l.role !== 'system') && <p className="jv-hint">Press Space or tap the core, then speak. You can also type below.</p>}
             {log.map((l, i) => (l.role !== 'system' || l.text.endsWith('(not your voice).')) && (
               <p key={i} className={`jv-line jv-${l.role}`}>
-                <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'Ultron' : 'System'}</b>
+                <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'Jarvis' : 'System'}</b>
                 {l.text || <span className="jv-dots" aria-label="thinking">···</span>}
               </p>
             ))}
@@ -1557,7 +1557,7 @@ export function UltronPage() {
             <dt>Ears</dt>
             <dd>{settings.ears === 'browser' ? `Browser · ${settings.lang}` : 'Whisper · local'}</dd>
             <dt>Voice</dt>
-            <dd>{settings.engine === 'ultron' ? 'Ultron' : settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro · ${settings.kokoroVoice}`}</dd>
+            <dd>{settings.engine === 'ultron' ? 'Jarvis' : settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro · ${settings.kokoroVoice}`}</dd>
             <dt>Uptime</dt>
             <dd>{stats ? uptime(stats.uptime_s) : 'connecting…'}</dd>
           </dl>

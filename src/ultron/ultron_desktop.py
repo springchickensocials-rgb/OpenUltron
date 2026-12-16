@@ -69,13 +69,15 @@ _HALLUCINATION = re.compile(
 _STOP = re.compile(
     r"^\W*(stop|wait|enough|quiet|shut up|cancel|ruko|bas|chup)\b\W*$", re.I
 )
-# ponytail: speech-to-text spellings of "Ultron"; add more here if it misses you.
-_ULTRON = r"(ultron|ultrons|iron ?tron|iron throne|ultran|ultrin|altron|alltron|all tron|ul tron|ultra on|ultraon|old ron|ultrón)"
-_WAKE_PREFIX = re.compile(r"^\W*(hey|hi|he|okay|ok)?\W*" + _ULTRON + r"\b\W*", re.I)
+# ponytail: speech-to-text spellings of "Jarvis"; add more here if it misses you.
+# tiny.en writes the clear ones reliably; the rest are what it produces on a quiet
+# or hurried "Jarvis". Watch ~/.openjarvis/desktop.log for 'Burst: ...' and add misses.
+_WAKE_WORD = r"(jarvis|jarviss|jarvus|jervis|jervais|javis|jarvas|jar ?vis|harvis|charvis|java's)"
+_WAKE_PREFIX = re.compile(r"^\W*(hey|hi|he|okay|ok)?\W*" + _WAKE_WORD + r"\b\W*", re.I)
 _WAKE_ANY = re.compile(
-    r"\b" + _ULTRON + r"\b", re.I
-)  # detection: "Ultron" anywhere in the burst
-_STT_HINTS = "Ultron, bug bounty, recon, scope, findings, Telegram, Gmail, calendar, reminder, YouTube, Chrome."
+    r"\b" + _WAKE_WORD + r"\b", re.I
+)  # detection: "Jarvis" anywhere in the burst
+_STT_HINTS = "Jarvis, calendar, reminder, Gmail, Telegram, YouTube, Chrome, timeline, render, export, Drive."
 _VIRTUAL = re.compile(
     r"virtual|oculus|vad|stereo mix|sound mapper|hands-free|cable|voicemeeter", re.I
 )
@@ -382,6 +384,31 @@ class Mouth:
     def speaking(self) -> bool:
         return self.busy or not self.q.empty() or not self.ready.empty()
 
+    def _eleven(self, text: str):
+        """ElevenLabs straight to PCM, or None when no key/voice is set (Edge then speaks).
+
+        pcm_24000 skips mp3 decoding entirely, so playback starts as soon as the
+        bytes land. No Ultron metallic fx here: the cloned voice is the voice.
+        """
+        key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+        voice = os.environ.get("ELEVENLABS_VOICE_ID", "").strip()
+        if not key or not voice:
+            return None
+        sr = 24000
+        r = httpx.post(
+            f"https://api.elevenlabs.io/v1/text-to-speech/{voice}/stream",
+            params={"output_format": f"pcm_{sr}"},
+            headers={"xi-api-key": key},
+            json={
+                "text": text,
+                "model_id": os.environ.get("ELEVENLABS_MODEL", "eleven_flash_v2_5"),
+            },
+            timeout=30,
+        )
+        r.raise_for_status()
+        pcm = np.frombuffer(r.content, dtype="<i2").astype(np.float32) / 32768.0
+        return pcm, sr
+
     def _edge(self, text: str) -> np.ndarray | None:
         from ultron import ultron_voice
 
@@ -404,12 +431,19 @@ class Mouth:
             audio = None
             if not self.s["private_voice"]:
                 try:
-                    audio = self._edge(text)
+                    audio = self._eleven(text)
                 except Exception as exc:
                     log.warning(
-                        "Online voice failed (%s); using the offline voice",
-                        type(exc).__name__,
+                        "ElevenLabs failed (%s); using the Edge voice", type(exc).__name__
                     )
+                if audio is None:
+                    try:
+                        audio = self._edge(text)
+                    except Exception as exc:
+                        log.warning(
+                            "Online voice failed (%s); using the offline voice",
+                            type(exc).__name__,
+                        )
             self.ready.put((gen, text, audio))
 
     def _loop(self) -> None:
@@ -458,8 +492,8 @@ def _persona(text: str) -> str:
 
 class Brain:
     SYSTEM = (
-        "You are Ultron, the user's personal AI assistant, created by your creator. Address the user as 'sir'. "
-        "Your manner is calm, confident, precise and a little dramatic, but always loyal and helpful to the user. "
+        "You are Jarvis, the user's personal AI assistant. Address the user as 'sir'. "
+        "Your manner is calm, dry, precise and quietly witty: an unflappable British butler who happens to be an AI. "
         "You are speaking out loud: answer in one to three short sentences, no lists or markdown."
     )
 
@@ -471,10 +505,10 @@ class Brain:
         self.history.append({"role": "user", "content": text})
         messages = [
             {"role": "system", "content": self.SYSTEM},
-            {"role": "user", "content": "Who are you, and are you made by NVIDIA?"},
+            {"role": "user", "content": "Who are you, and are you Grok?"},
             {
                 "role": "assistant",
-                "content": "I am Ultron, sir, an Artificial Intelligence created by your creator.",
+                "content": "I am Jarvis, sir, an Artificial Intelligence at your service.",
             },
             *self.history[-12:],
         ]
@@ -575,7 +609,7 @@ class Ears:
             audio,
             language="en",
             beam_size=1,
-            hotwords="Ultron",
+            hotwords="Jarvis",
             without_timestamps=True,
         )
         heard = " ".join(seg.text for seg in segs)
@@ -1336,13 +1370,17 @@ def main() -> None:
 if __name__ == "__main__":
     if "--check" in sys.argv:  # quick self-check, no mic or tray
         assert (
-            _WAKE_PREFIX.sub("", "Hey Ultron, what's the time?").strip()
+            _WAKE_PREFIX.sub("", "Hey Jarvis, what's the time?").strip()
             == "what's the time?"
         )
         assert (
-            _WAKE_PREFIX.match(" He Ultron")
-            and _WAKE_PREFIX.match("Altron.")
-            and not _WAKE_PREFIX.match("Ultraviolet light")
+            _WAKE_PREFIX.match(" He Jarvis")
+            and _WAKE_PREFIX.match("Javis.")
+            and _WAKE_PREFIX.match("Jar vis,")
+            and not _WAKE_PREFIX.match("Jarvisburg traffic")
+        )
+        assert _WAKE_ANY.search("okay jarvis what's up") and not _WAKE_ANY.search(
+            "the jar is empty"
         )
         assert _HALLUCINATION.match("Thank you.") and not _HALLUCINATION.match(
             "thank you for the help"

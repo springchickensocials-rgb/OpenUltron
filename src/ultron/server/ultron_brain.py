@@ -69,16 +69,26 @@ PROVIDERS = {  # name: (OpenAI-compatible base URL, key name, default model)
 
 def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
     """(chat URL, headers, model): OmniRoute, or the provider ULTRON_PROVIDER names."""
-    name = os.environ.get("ULTRON_PROVIDER", "").strip().lower()
-    if name not in PROVIDERS:
-        return f"{OMNIROUTE}/v1/chat/completions", {}, model
     from ultron.server.cloud_router import _load_keys
 
+    # The desktop launcher's load_env() exports these, but `ultron serve` and
+    # `uv run ultron gui` do not, and then a configured provider was silently
+    # ignored in favour of OmniRoute. Read the key file as well, same as the key.
+    saved = _load_keys()
+    name = (
+        os.environ.get("ULTRON_PROVIDER") or saved.get("ULTRON_PROVIDER", "")
+    ).strip().lower()
+    if name not in PROVIDERS:
+        return f"{OMNIROUTE}/v1/chat/completions", {}, model
     base, key_name, default = PROVIDERS[name]
-    base = os.environ.get("ULTRON_API_BASE", base).rstrip("/")
-    key = os.environ.get(key_name) or _load_keys().get(key_name, "")
+    base = (
+        os.environ.get("ULTRON_API_BASE") or saved.get("ULTRON_API_BASE") or base
+    ).rstrip("/")
+    key = os.environ.get(key_name) or saved.get(key_name, "")
     if model == CLOUD_MODEL:  # OmniRoute's combo name means nothing to a provider
-        model = default
+        # "custom" has no default model, so an unexported ULTRON_BRAIN_MODEL
+        # would otherwise send an empty model name.
+        model = saved.get("ULTRON_BRAIN_MODEL", "") or default
     return f"{base}/chat/completions", {"Authorization": f"Bearer {key}"}, model
 
 
